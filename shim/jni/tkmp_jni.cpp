@@ -68,7 +68,9 @@ JNI(jlong, open)(JNIEnv *env, jclass, jint kind, jbyteArray path, jint fd, jbyte
         f = tkmp_open_fd(fd, readOnly, style, &err);
     } else {
         std::string d = str(env, data);
-        f = tkmp_open_bytes(reinterpret_cast<const uint8_t *>(d.data()), d.size(), style, &err);
+        std::string hint = str(env, path);  // optional file name, used for its extension
+        f = tkmp_open_bytes(reinterpret_cast<const uint8_t *>(d.data()), d.size(), hint.c_str(),
+                            style, &err);
     }
     jint e = err;
     env->SetIntArrayRegion(errOut, 0, 1, &e);

@@ -1,0 +1,15 @@
+package me.knighthat.taglib
+
+/** File access for tests; commonTest has no I/O of its own. Paths are relative to the project dir. */
+internal expect fun readFile(path: String): ByteArray
+
+/** Writes [data] to a fresh temporary file and returns its path. */
+internal expect fun writeTempFile(name: String, data: ByteArray): String
+
+internal expect fun deleteFile(path: String)
+
+/** Whether [withFd] works here. */
+internal expect val fdSupported: Boolean
+
+/** Opens [path] read-write as a raw POSIX file descriptor for the duration of [block]. */
+internal expect fun <T> withFd(path: String, block: (Int) -> T): T

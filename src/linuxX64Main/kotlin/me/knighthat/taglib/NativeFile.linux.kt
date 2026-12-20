@@ -61,10 +61,12 @@ internal actual fun openNativeFile(
         is AudioSource.FileDescriptor -> tkmp_open_fd(source.fd, ro, style, err.ptr)
         is AudioSource.Bytes ->
             if (source.data.isEmpty()) {
-                tkmp_open_bytes(null, 0u, style, err.ptr)
+                tkmp_open_bytes(null, 0u, source.fileName, style, err.ptr)
             } else {
                 source.data.usePinned {
-                    tkmp_open_bytes(it.addressOf(0).reinterpret(), source.data.size.convert(), style, err.ptr)
+                    tkmp_open_bytes(
+                        it.addressOf(0).reinterpret(), source.data.size.convert(), source.fileName, style, err.ptr,
+                    )
                 }
             }
     }

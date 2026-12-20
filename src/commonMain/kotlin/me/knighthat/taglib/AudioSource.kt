@@ -5,12 +5,19 @@ public sealed interface AudioSource {
     /** A file path. Edits are written to the file on [AudioFile.save]. */
     public class Path(public val path: String) : AudioSource
 
-    /** In-memory content. The array is copied; read the result with [AudioFile.toByteArray]. */
-    public class Bytes(public val data: ByteArray) : AudioSource
+    /**
+     * In-memory content. The array is copied; read the result with [AudioFile.toByteArray].
+     *
+     * [fileName] is optional and only its extension is used. Most formats are detected from
+     * content, but some (tracker modules: `.mod`, `.s3m`, `.xm`, `.it`) can only be
+     * recognised by extension. Note that a known extension takes priority over content.
+     */
+    public class Bytes(public val data: ByteArray, public val fileName: String? = null) : AudioSource
 
     /**
      * An open POSIX file descriptor. It is duplicated, so the caller keeps ownership of [fd].
-     * Not available on Windows.
+     * Not available on Windows. A descriptor has no file name, so formats that can only be
+     * detected by extension (tracker modules) cannot be opened this way.
      */
     public class FileDescriptor(public val fd: Int) : AudioSource
 }

@@ -26,6 +26,35 @@ struct Picture {
     std::string data, mime, description, type;
 };
 
+// A ByteVectorStream that reports a file name, so TagLib can detect formats by extension.
+class NamedByteVectorStream : public ByteVectorStream {
+public:
+    NamedByteVectorStream(const ByteVector &data, const String &name)
+        : ByteVectorStream(data), name_(name) {}
+
+    FileName name() const override {
+#ifdef _WIN32
+        return FileName(wide_.c_str());
+#else
+        return FileName(utf8_.c_str());
+#endif
+    }
+
+    void setName() {
+        utf8_ = name_.to8Bit(true);
+#ifdef _WIN32
+        wide_ = name_.toWString();
+#endif
+    }
+
+private:
+    String name_;
+    std::string utf8_;
+#ifdef _WIN32
+    std::wstring wide_;
+#endif
+};
+
 }  // namespace
 
 struct tkmp_file {
@@ -115,12 +144,15 @@ tkmp_file *tkmp_open_fd(int fd, int read_only, int style, int *err) {
 #endif
 }
 
-tkmp_file *tkmp_open_bytes(const uint8_t *data, size_t len, int style, int *err) {
+tkmp_file *tkmp_open_bytes(const uint8_t *data, size_t len, const char *name_hint, int style,
+                           int *err) {
     try {
         if (!data && len) { if (err) *err = TKMP_ERR_ARGUMENT; return nullptr; }
         std::unique_ptr<tkmp_file> f(new tkmp_file);
-        auto *s = new ByteVectorStream(ByteVector(reinterpret_cast<const char *>(data),
-                                                  static_cast<unsigned int>(len)));
+        auto *s = new NamedByteVectorStream(
+            ByteVector(reinterpret_cast<const char *>(data), static_cast<unsigned int>(len)),
+            fromUtf8(name_hint));
+        s->setName();
         f->stream.reset(s);
         f->byteStream = s;
         return finishOpen(std::move(f), style, err);

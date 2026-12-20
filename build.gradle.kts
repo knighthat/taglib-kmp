@@ -174,6 +174,10 @@ kotlin {
         )
         configureEach {
             if (name in unsupported) kotlin.srcDir("src/unsupportedMain/kotlin")
+            // Matching test source sets ("jsMain" -> "jsTest", Android's is "androidHostTest").
+            if (name in unsupported.map { it.removeSuffix("Main") + "Test" } || name == "androidHostTest") {
+                kotlin.srcDir("src/unsupportedTest/kotlin")
+            }
         }
     }
 }

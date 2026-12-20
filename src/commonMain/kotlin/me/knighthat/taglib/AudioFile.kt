@@ -89,8 +89,12 @@ public class AudioFile private constructor(
             open(AudioSource.Path(path), readOnly)
 
         /** Applies [edit] to an in-memory copy of [data] and returns the saved result. */
-        public fun editBytes(data: ByteArray, edit: AudioFile.() -> Unit): ByteArray =
-            open(AudioSource.Bytes(data)).use {
+        public fun editBytes(
+            data: ByteArray,
+            fileName: String? = null,
+            edit: AudioFile.() -> Unit,
+        ): ByteArray =
+            open(AudioSource.Bytes(data, fileName)).use {
                 it.edit()
                 it.save()
                 it.toByteArray() ?: error("no content")

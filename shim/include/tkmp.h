@@ -41,7 +41,10 @@ typedef struct {
 /* Open. On failure returns NULL and stores a TKMP_ERR_* in *err. */
 tkmp_file *tkmp_open_path(const char *utf8_path, int read_only, int read_style, int *err);
 tkmp_file *tkmp_open_fd(int fd, int read_only, int read_style, int *err); /* dup()s the fd; POSIX only */
-tkmp_file *tkmp_open_bytes(const uint8_t *data, size_t len, int read_style, int *err); /* copies */
+/* Copies the data. `name_hint` (UTF-8, may be NULL) is a file name used only for its extension,
+ * which some formats (tracker modules) need because they cannot be detected from content. */
+tkmp_file *tkmp_open_bytes(const uint8_t *data, size_t len, const char *name_hint, int read_style,
+                           int *err);
 void tkmp_close(tkmp_file *f);
 
 /* Returns TKMP_OK or a TKMP_ERR_*. */
