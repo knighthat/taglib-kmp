@@ -70,7 +70,7 @@ internal actual fun openNativeFile(
                 }
             }
     }
-    if (handle == null) throwFor(err.value, "open")
+    if (handle == null) throwFor(err.value, source.describe())
     LinuxNativeFile(handle)
 }
 

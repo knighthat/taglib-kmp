@@ -69,3 +69,9 @@ internal actual fun <T> withFd(path: String, block: (Int) -> T): T {
         close(fd)
     }
 }
+
+internal actual fun makeReadOnly(path: String) {
+    check(platform.posix.chmod(path, 0b100_100_100u) == 0) { "chmod failed" }
+}
+
+internal actual val isRoot: Boolean = platform.posix.getuid() == 0u

@@ -13,3 +13,9 @@ internal expect val fdSupported: Boolean
 
 /** Opens [path] read-write as a raw POSIX file descriptor for the duration of [block]. */
 internal expect fun <T> withFd(path: String, block: (Int) -> T): T
+
+/** Removes write permission from [path]. */
+internal expect fun makeReadOnly(path: String)
+
+/** Whether permission checks are bypassed (running as root). */
+internal expect val isRoot: Boolean

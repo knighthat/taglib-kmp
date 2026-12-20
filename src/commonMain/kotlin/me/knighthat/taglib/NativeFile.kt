@@ -31,13 +31,26 @@ internal object ErrorCode {
     const val CORRUPT = 3
     const val READONLY = 4
     const val ARGUMENT = 5
+    const val NOT_FOUND = 7
+    const val ACCESS_DENIED = 8
+    const val IS_DIRECTORY = 9
 }
 
 internal fun throwFor(code: Int, what: String): Nothing = throw when (code) {
+    ErrorCode.NOT_FOUND -> FileNotFoundException("$what: file not found")
+    ErrorCode.ACCESS_DENIED -> FileAccessDeniedException("$what: access denied")
+    ErrorCode.IS_DIRECTORY -> IllegalArgumentException("$what: path is a directory")
     ErrorCode.UNSUPPORTED -> UnsupportedFormatException("$what: unsupported format")
-    ErrorCode.CORRUPT -> CorruptFileException("$what: corrupt file")
+    ErrorCode.CORRUPT -> CorruptedFileException("$what: corrupted file")
     ErrorCode.IO -> TagLibIOException("$what: I/O error")
     ErrorCode.READONLY -> IllegalStateException("$what: file is read-only")
     ErrorCode.ARGUMENT -> IllegalArgumentException("$what: invalid argument")
     else -> TagLibException("$what: unknown error ($code)")
+}
+
+/** Names a source in error messages. */
+internal fun AudioSource.describe(): String = when (this) {
+    is AudioSource.Path -> "open '$path'"
+    is AudioSource.Bytes -> "open ${fileName?.let { "'$it'" } ?: "bytes"}"
+    is AudioSource.FileDescriptor -> "open fd $fd"
 }

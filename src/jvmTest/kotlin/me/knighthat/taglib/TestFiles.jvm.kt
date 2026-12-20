@@ -15,3 +15,9 @@ internal actual val fdSupported: Boolean = false
 
 internal actual fun <T> withFd(path: String, block: (Int) -> T): T =
     throw UnsupportedOperationException("The JVM cannot expose raw file descriptors")
+
+internal actual fun makeReadOnly(path: String) {
+    check(File(path).setWritable(false, false)) { "chmod failed" }
+}
+
+internal actual val isRoot: Boolean = System.getProperty("user.name") == "root"

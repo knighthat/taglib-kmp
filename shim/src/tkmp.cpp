@@ -5,7 +5,12 @@
 #include <string>
 #include <vector>
 
-#ifndef _WIN32
+#include <cerrno>
+#include <sys/stat.h>
+
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -84,7 +89,48 @@ std::string utf8(const String &s) { return s.to8Bit(true); }
 
 String fromUtf8(const char *s) { return String(s ? s : "", String::UTF8); }
 
-tkmp_file *finishOpen(std::unique_ptr<tkmp_file> f, int style, int *err) {
+// True if `name` ends in an extension of a format TagLib supports.
+bool hasKnownExtension(const std::string &name) {
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos) return false;
+    const String ext = String(name.substr(dot + 1), String::UTF8).upper();
+    for (const String &known : FileRef::defaultFileExtensions()) {
+        if (known.upper() == ext) return true;
+    }
+    return false;
+}
+
+// Checks a path before TagLib opens it. TagLib would otherwise report every problem as
+// "cannot open", and silently fall back to read-only when write access is missing.
+int checkPath(const char *path, bool readOnly) {
+#ifdef _WIN32
+    const String wide = fromUtf8(path);
+    const wchar_t *p = wide.toCWString();
+    struct _stat st;
+    if (_wstat(p, &st) != 0) {
+        return errno == ENOENT || errno == ENOTDIR ? TKMP_ERR_NOT_FOUND
+               : errno == EACCES                   ? TKMP_ERR_ACCESS_DENIED
+                                                   : TKMP_ERR_IO;
+    }
+    if (st.st_mode & _S_IFDIR) return TKMP_ERR_IS_DIRECTORY;
+    if (_waccess(p, 4) != 0) return TKMP_ERR_ACCESS_DENIED;
+    if (!readOnly && _waccess(p, 2) != 0) return TKMP_ERR_ACCESS_DENIED;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return errno == ENOENT || errno == ENOTDIR ? TKMP_ERR_NOT_FOUND
+               : errno == EACCES                   ? TKMP_ERR_ACCESS_DENIED
+                                                   : TKMP_ERR_IO;
+    }
+    if (S_ISDIR(st.st_mode)) return TKMP_ERR_IS_DIRECTORY;
+    if (access(path, R_OK) != 0) return TKMP_ERR_ACCESS_DENIED;
+    if (!readOnly && access(path, W_OK) != 0) return TKMP_ERR_ACCESS_DENIED;
+#endif
+    return TKMP_OK;
+}
+
+// `name` is the file name used for the "claims to be a supported format" check; may be empty.
+tkmp_file *finishOpen(std::unique_ptr<tkmp_file> f, const std::string &name, int style, int *err) {
     auto set = [&](int code) { if (err) *err = code; };
     if (!f->stream->isOpen()) {
         set(TKMP_ERR_IO);
@@ -92,9 +138,7 @@ tkmp_file *finishOpen(std::unique_ptr<tkmp_file> f, int style, int *err) {
     }
     f->ref.reset(new FileRef(f->stream.get(), true, toStyle(style)));
     if (f->ref->isNull()) {
-        // A readable but unrecognised stream is an unsupported format.
-        f->stream->seek(0, IOStream::End);
-        set(f->stream->tell() > 0 ? TKMP_ERR_UNSUPPORTED : TKMP_ERR_IO);
+        set(hasKnownExtension(name) ? TKMP_ERR_CORRUPT : TKMP_ERR_UNSUPPORTED);
         return nullptr;
     }
     f->stream->seek(0);
@@ -109,6 +153,7 @@ extern "C" {
 tkmp_file *tkmp_open_path(const char *path, int read_only, int style, int *err) {
     try {
         if (!path) { if (err) *err = TKMP_ERR_ARGUMENT; return nullptr; }
+        if (int bad = checkPath(path, read_only != 0)) { if (err) *err = bad; return nullptr; }
         std::unique_ptr<tkmp_file> f(new tkmp_file);
         f->readOnly = read_only != 0;
 #ifdef _WIN32
@@ -117,7 +162,7 @@ tkmp_file *tkmp_open_path(const char *path, int read_only, int style, int *err) 
 #else
         f->stream.reset(new FileStream(path, f->readOnly));
 #endif
-        return finishOpen(std::move(f), style, err);
+        return finishOpen(std::move(f), path, style, err);
     } catch (...) {
         if (err) *err = TKMP_ERR_UNKNOWN;
         return nullptr;
@@ -136,7 +181,7 @@ tkmp_file *tkmp_open_fd(int fd, int read_only, int style, int *err) {
         std::unique_ptr<tkmp_file> f(new tkmp_file);
         f->readOnly = read_only != 0;
         f->stream.reset(new FileStream(copy, f->readOnly));
-        return finishOpen(std::move(f), style, err);
+        return finishOpen(std::move(f), std::string(), style, err);
     } catch (...) {
         if (err) *err = TKMP_ERR_UNKNOWN;
         return nullptr;
@@ -155,7 +200,7 @@ tkmp_file *tkmp_open_bytes(const uint8_t *data, size_t len, const char *name_hin
         s->setName();
         f->stream.reset(s);
         f->byteStream = s;
-        return finishOpen(std::move(f), style, err);
+        return finishOpen(std::move(f), name_hint ? name_hint : "", style, err);
     } catch (...) {
         if (err) *err = TKMP_ERR_UNKNOWN;
         return nullptr;

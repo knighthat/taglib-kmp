@@ -26,7 +26,10 @@ enum {
     TKMP_ERR_CORRUPT = 3,
     TKMP_ERR_READONLY = 4,
     TKMP_ERR_ARGUMENT = 5,
-    TKMP_ERR_UNKNOWN = 6
+    TKMP_ERR_UNKNOWN = 6,
+    TKMP_ERR_NOT_FOUND = 7,     /* path does not exist */
+    TKMP_ERR_ACCESS_DENIED = 8, /* not readable, or not writable when opened for writing */
+    TKMP_ERR_IS_DIRECTORY = 9   /* path is a directory */
 };
 
 enum { TKMP_READ_FAST = 0, TKMP_READ_AVERAGE = 1, TKMP_READ_ACCURATE = 2 };
@@ -38,7 +41,11 @@ typedef struct {
     int32_t channels;
 } tkmp_audio_properties;
 
-/* Open. On failure returns NULL and stores a TKMP_ERR_* in *err. */
+/* Open. On failure returns NULL and stores a TKMP_ERR_* in *err.
+ *
+ * Paths are checked before TagLib sees them (existence, directory, read and write access).
+ * Content TagLib cannot read is TKMP_ERR_CORRUPT when the file name has an extension of a
+ * supported format (it claims to be one), otherwise TKMP_ERR_UNSUPPORTED. */
 tkmp_file *tkmp_open_path(const char *utf8_path, int read_only, int read_style, int *err);
 tkmp_file *tkmp_open_fd(int fd, int read_only, int read_style, int *err); /* dup()s the fd; POSIX only */
 /* Copies the data. `name_hint` (UTF-8, may be NULL) is a file name used only for its extension,

@@ -69,7 +69,26 @@ public object TagKeys {
     public const val LYRICS: String = "LYRICS"
 }
 
+/** Base class of every exception this library throws for a file it cannot work with. */
 public open class TagLibException(message: String) : Exception(message)
-public class UnsupportedFormatException(message: String) : TagLibException(message)
-public class CorruptFileException(message: String) : TagLibException(message)
-public class TagLibIOException(message: String) : TagLibException(message)
+
+/**
+ * A problem with the file itself. Programmer errors are not this: a path that is a
+ * directory throws [IllegalArgumentException], saving a read-only file [IllegalStateException].
+ */
+public open class TagLibIOException(message: String) : TagLibException(message)
+
+/** The path does not exist. */
+public class FileNotFoundException(message: String) : TagLibIOException(message)
+
+/** The file cannot be read, or cannot be written when opened for writing. */
+public class FileAccessDeniedException(message: String) : TagLibIOException(message)
+
+/** TagLib does not recognise the content as any supported format. */
+public class UnsupportedFormatException(message: String) : TagLibIOException(message)
+
+/**
+ * The file name claims a supported format (e.g. `.mp3`), but TagLib cannot read the content.
+ * Without such a name, unreadable content is an [UnsupportedFormatException] instead.
+ */
+public class CorruptedFileException(message: String) : TagLibIOException(message)

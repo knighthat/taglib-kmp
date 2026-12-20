@@ -7,3 +7,5 @@ internal actual fun writeTempFile(name: String, data: ByteArray): String = throw
 internal actual fun deleteFile(path: String): Unit = throw UnsupportedOperationException()
 internal actual val fdSupported: Boolean = false
 internal actual fun <T> withFd(path: String, block: (Int) -> T): T = throw UnsupportedOperationException()
+internal actual fun makeReadOnly(path: String): Unit = throw UnsupportedOperationException()
+internal actual val isRoot: Boolean = false

@@ -18,7 +18,7 @@ internal actual fun openNativeFile(
         is AudioSource.Bytes ->
             Jni.open(2, source.fileName?.encodeToByteArray(), -1, source.data, readOnly, style, err)
     }
-    if (handle == 0L) throwFor(err[0], "open")
+    if (handle == 0L) throwFor(err[0], source.describe())
     return JvmNativeFile(handle)
 }
 
