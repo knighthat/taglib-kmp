@@ -1,0 +1,4 @@
+headers = tkmp.h
+package = me.knighthat.taglib.cinterop
+staticLibraries = libtkmp.a libtag.a
+linkerOpts = -lstdc++ -lm
