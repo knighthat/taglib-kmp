@@ -4,3 +4,7 @@ staticLibraries = libtkmp.a libtag.a libtkmp_z.a
 linkerOpts.linux = -lstdc++ -lm
 # Link libstdc++ statically: its import library would make every executable need libstdc++-6.dll.
 linkerOpts.mingw = -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic
+linkerOpts.osx = -lc++
+linkerOpts.ios = -lc++
+linkerOpts.tvos = -lc++
+linkerOpts.watchos = -lc++

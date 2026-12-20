@@ -123,6 +123,55 @@ val mingwX64Build = registerStaticLibs(
     ),
 )
 
+// Apple: the same static libraries built with Apple clang from the Xcode SDKs (a Mac only; on
+// other hosts the tasks are disabled and Kotlin/Native ignores these targets).
+/** Registers Apple configure + build tasks. [sysroot] is the `xcrun --sdk` name. */
+fun registerAppleLibs(
+    target: String,
+    systemName: String,
+    sysroot: String,
+    arch: String,
+    deploymentTarget: String,
+): TaskProvider<Exec> {
+    val dir = layout.buildDirectory.dir("native/$target")
+    val configure = tasks.register<Exec>("tkmpConfigure${target.replaceFirstChar { it.uppercase() }}") {
+        group = "tkmp"
+        enabled = hostOs == "macos"
+        inputs.files(shimDir.file("CMakeLists.txt"))
+        outputs.file(dir.map { it.file("CMakeCache.txt") })
+        commandLine(
+            cmake.get(), "-S", shimDir.asFile, "-B", dir.get().asFile,
+            "-DCMAKE_SYSTEM_NAME=$systemName", "-DCMAKE_OSX_SYSROOT=$sysroot",
+            "-DCMAKE_OSX_ARCHITECTURES=$arch", "-DCMAKE_OSX_DEPLOYMENT_TARGET=$deploymentTarget",
+            "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "-DCMAKE_BUILD_TYPE=Release",
+        )
+    }
+    return tasks.register<Exec>("tkmpBuild${target.replaceFirstChar { it.uppercase() }}") {
+        group = "tkmp"
+        enabled = hostOs == "macos"
+        dependsOn(configure)
+        inputs.files(nativeInputs)
+        outputs.files(
+            dir.map { it.file("libtkmp.a") },
+            dir.map { it.file("taglib/taglib/libtag.a") },
+            dir.map { it.file("zlib/libtkmp_z.a") },
+        )
+        commandLine(
+            cmake.get(), "--build", dir.get().asFile,
+            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
+        )
+    }
+}
+
+val macosArm64Build = registerAppleLibs("macosArm64", "Darwin", "macosx", "arm64", "11.0")
+val iosArm64Build = registerAppleLibs("iosArm64", "iOS", "iphoneos", "arm64", "14.0")
+val iosSimulatorArm64Build = registerAppleLibs("iosSimulatorArm64", "iOS", "iphonesimulator", "arm64", "14.0")
+val iosX64Build = registerAppleLibs("iosX64", "iOS", "iphonesimulator", "x86_64", "14.0")
+val tvosArm64Build = registerAppleLibs("tvosArm64", "tvOS", "appletvos", "arm64", "14.0")
+val tvosSimulatorArm64Build = registerAppleLibs("tvosSimulatorArm64", "tvOS", "appletvsimulator", "arm64", "14.0")
+val watchosDeviceArm64Build = registerAppleLibs("watchosDeviceArm64", "watchOS", "watchos", "arm64", "7.0")
+val watchosSimulatorArm64Build = registerAppleLibs("watchosSimulatorArm64", "watchOS", "watchsimulator", "arm64", "7.0")
+
 /** Binds the `tkmp` C interop of [target] to the libraries built by [build]. */
 fun KotlinNativeTarget.tkmpInterop(name: String, build: TaskProvider<Exec>) {
     val dir = layout.buildDirectory.dir("native/$name").get()
@@ -301,28 +350,37 @@ kotlin {
     }
 
     // Apple
-    macosArm64()
-    iosX64()
-    iosArm64()
-    iosSimulatorArm64()
-    tvosArm64()
-    tvosSimulatorArm64()
+    macosArm64 { tkmpInterop("macosArm64", macosArm64Build) }
+    iosX64 { tkmpInterop("iosX64", iosX64Build) }
+    iosArm64 { tkmpInterop("iosArm64", iosArm64Build) }
+    iosSimulatorArm64 { tkmpInterop("iosSimulatorArm64", iosSimulatorArm64Build) }
+    tvosArm64 { tkmpInterop("tvosArm64", tvosArm64Build) }
+    tvosSimulatorArm64 { tkmpInterop("tvosSimulatorArm64", tvosSimulatorArm64Build) }
     watchosArm64()
-    watchosSimulatorArm64()
-    watchosDeviceArm64()
+    watchosSimulatorArm64 { tkmpInterop("watchosSimulatorArm64", watchosSimulatorArm64Build) }
+    watchosDeviceArm64 { tkmpInterop("watchosDeviceArm64", watchosDeviceArm64Build) }
 
     // Linux / Windows
     linuxX64 { tkmpInterop("linuxX64", linuxX64Build) }
     linuxArm64()
     mingwX64 { tkmpInterop("mingwX64", mingwX64Build) }
 
-    // linuxX64 and mingwX64 share one binding over the C interop ("tkmpNativeMain").
+    // linux, mingw and Apple share one binding over the C interop ("tkmpNativeMain").
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
             group("tkmpNative") {
                 withLinuxX64()
                 withMingwX64()
+                // watchosArm64 is arm64_32 (32-bit size_t), which this binding does not handle:
+                // it stays on the stub.
+                group("tkmpApple") {
+                    withMacos()
+                    withIos()
+                    withTvos()
+                    withWatchosDeviceArm64()
+                    withWatchosSimulatorArm64()
+                }
             }
         }
     }
@@ -347,9 +405,7 @@ kotlin {
         // Targets whose native binding is not implemented yet share a stub.
         val unsupported = setOf(
             "wasmWasiMain", "linuxArm64Main",
-            "macosArm64Main", "iosX64Main", "iosArm64Main", "iosSimulatorArm64Main",
-            "tvosArm64Main", "tvosSimulatorArm64Main",
-            "watchosArm64Main", "watchosSimulatorArm64Main", "watchosDeviceArm64Main",
+            "watchosArm64Main",
         )
         configureEach {
             // The JVM and Android share the JNI binding. A srcDir, not a hierarchy group:
