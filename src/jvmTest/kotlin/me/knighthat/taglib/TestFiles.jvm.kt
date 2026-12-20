@@ -21,3 +21,4 @@ internal actual fun makeReadOnly(path: String) {
 }
 
 internal actual val isRoot: Boolean = System.getProperty("user.name") == "root"
+internal actual fun directoryPath(): String = "src"

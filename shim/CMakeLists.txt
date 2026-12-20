@@ -63,7 +63,7 @@ set_target_properties(tkmp_static PROPERTIES OUTPUT_NAME tkmp)
 
 if(TKMP_JNI)
   if(ANDROID)
-    # The NDK ships its own jni.h.
+    # The NDK sysroot ships its own jni.h.
   else()
     find_package(JNI REQUIRED)
   endif()
@@ -75,7 +75,7 @@ if(TKMP_JNI)
     target_link_options(tkmp_jni PRIVATE -Wl,-dead_strip -Wl,-x)
   elseif(NOT MSVC)
     target_link_options(tkmp_jni PRIVATE -Wl,--gc-sections -Wl,--strip-all)
-    if(NOT WIN32)
+    if(NOT WIN32 AND NOT ANDROID) # Android: -DANDROID_STL=c++_static does this
       target_link_libraries(tkmp_jni PRIVATE -static-libstdc++ -static-libgcc)
     endif()
   endif()

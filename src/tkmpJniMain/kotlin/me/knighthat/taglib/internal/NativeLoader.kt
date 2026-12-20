@@ -10,7 +10,7 @@ internal object NativeLoader {
     @Synchronized
     fun load() {
         if (loaded) return
-        val os = System.getProperty("os.name").lowercase().let {
+        val os = System.getProperty("os.name")!!.lowercase().let {
             when {
                 "linux" in it -> "linux"
                 "mac" in it || "darwin" in it -> "macos"

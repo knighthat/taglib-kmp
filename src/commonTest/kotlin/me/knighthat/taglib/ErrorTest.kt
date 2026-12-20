@@ -26,7 +26,7 @@ class ErrorTest {
     @Test
     fun directoryIsAnIllegalArgument() {
         if (!TagLib.isSupported) return
-        assertFailsWith<IllegalArgumentException> { AudioFile.open("src") }
+        assertFailsWith<IllegalArgumentException> { AudioFile.open(directoryPath()) }
     }
 
     @Test

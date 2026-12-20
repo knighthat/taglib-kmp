@@ -19,3 +19,6 @@ internal expect fun makeReadOnly(path: String)
 
 /** Whether permission checks are bypassed (running as root). */
 internal expect val isRoot: Boolean
+
+/** A path that exists and is a directory. */
+internal expect fun directoryPath(): String

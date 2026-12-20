@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
@@ -138,6 +139,68 @@ fun KotlinNativeTarget.tkmpInterop(name: String, build: TaskProvider<Exec>) {
     }
 }
 
+// Android: one JNI library per ABI, built with the Android NDK. The NDK is the newest one in
+// `<sdk>/ndk`, or `-Ptkmp.ndk=/path/to/ndk` / ANDROID_NDK_ROOT. (Kotlin/Native's bundled
+// NDK is r19, too old for TagLib's C++17.) The SDK comes from local.properties or ANDROID_HOME.
+val androidSdk: String? = Properties()
+    .apply { file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) } }
+    .getProperty("sdk.dir")
+    ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+val androidNdk: File? = (
+    providers.gradleProperty("tkmp.ndk").orNull ?: System.getenv("ANDROID_NDK_ROOT")
+)?.let(::File)
+    ?: androidSdk?.let { File(it, "ndk").listFiles { f -> f.isDirectory }?.maxByOrNull { it.name } }
+val androidAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+val androidAssetsDir = layout.buildDirectory.dir("generated/androidTestAssets")
+val androidJniLibsDir = layout.buildDirectory.dir("generated/androidJniLibs")
+
+// Without an NDK, anything that needs the JNI libraries fails with this message. (A Copy task
+// with no sources is skipped, so the failure has to live in a task of its own.)
+val requireNdk = tasks.register("tkmpRequireNdk") {
+    group = "tkmp"
+    doLast {
+        if (androidNdk == null) {
+            throw GradleException(
+                "Android NDK not found. Install one (Android Studio: SDK Manager > SDK Tools > " +
+                    "NDK (Side by side)) or pass -Ptkmp.ndk=/path/to/ndk.",
+            )
+        }
+    }
+}
+
+val androidJniStages = androidAbis.map { abi ->
+    val dir = layout.buildDirectory.dir("native/android-$abi")
+    val stage = tasks.register<Copy>("tkmpStageAndroid${abi.filter { it.isLetterOrDigit() }}") {
+        group = "tkmp"
+        into(androidJniLibsDir.map { it.dir(abi) })
+    }
+    if (androidNdk == null) {
+        stage.configure { dependsOn(requireNdk) }
+    } else {
+        val configure = tasks.register<Exec>("tkmpConfigureAndroid${abi.filter { it.isLetterOrDigit() }}") {
+            group = "tkmp"
+            inputs.files(shimDir.file("CMakeLists.txt"))
+            outputs.file(dir.map { it.file("CMakeCache.txt") })
+            commandLine(
+                cmake.get(), "-S", shimDir.asFile, "-B", dir.get().asFile,
+                "-DCMAKE_TOOLCHAIN_FILE=${androidNdk.resolve("build/cmake/android.toolchain.cmake")}",
+                "-DANDROID_ABI=$abi", "-DANDROID_PLATFORM=android-${libs.versions.android.minSdk.get()}",
+                "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                "-DCMAKE_BUILD_TYPE=Release", "-DTKMP_JNI=ON",
+            )
+        }
+        val build = tasks.register<Exec>("tkmpBuildAndroid${abi.filter { it.isLetterOrDigit() }}") {
+            group = "tkmp"
+            dependsOn(configure)
+            inputs.files(nativeInputs)
+            outputs.file(dir.map { it.file("libtkmp_jni.so") })
+            commandLine(cmake.get(), "--build", dir.get().asFile, "--target", "tkmp_jni", "--parallel")
+        }
+        stage.configure { from(build.map { dir.get().file("libtkmp_jni.so") }) }
+    }
+    stage
+}
+
 kotlin {
     explicitApi()
     jvmToolchain(21)
@@ -148,6 +211,10 @@ kotlin {
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
         withHostTestBuilder {}
+        // On-device tests (connectedAndroidDeviceTest) share commonTest.
+        withDeviceTestBuilder { sourceSetTreeName = "test" }.configure {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
     // JVM
@@ -202,25 +269,66 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.androidx.test.ext.junit)
+        }
+        // Fixtures travel as Java resources (the variant API's assets hook did not apply).
+        getByName("androidDeviceTest").resources.srcDir(androidAssetsDir)
         jvmMain {
             resources.srcDir(jvmNativesDir)
         }
         // Targets whose native binding is not implemented yet share a stub.
         val unsupported = setOf(
-            "jsMain", "wasmJsMain", "wasmWasiMain", "androidMain", "linuxArm64Main",
+            "jsMain", "wasmJsMain", "wasmWasiMain", "linuxArm64Main",
             "macosArm64Main", "iosX64Main", "iosArm64Main", "iosSimulatorArm64Main",
             "tvosArm64Main", "tvosSimulatorArm64Main",
             "watchosArm64Main", "watchosSimulatorArm64Main", "watchosDeviceArm64Main",
         )
         configureEach {
+            // The JVM and Android share the JNI binding. A srcDir, not a hierarchy group:
+            // the group matcher does not see the Android library target.
+            if (name == "jvmMain" || name == "androidMain") kotlin.srcDir("src/tkmpJniMain/kotlin")
             if (name in unsupported) kotlin.srcDir("src/unsupportedMain/kotlin")
             // Matching test source sets ("jsMain" -> "jsTest", Android's is "androidHostTest").
-            if (name in unsupported.map { it.removeSuffix("Main") + "Test" } || name == "androidHostTest") {
+            if (name in unsupported.map { it.removeSuffix("Main") + "Test" }) {
                 kotlin.srcDir("src/unsupportedTest/kotlin")
+            }
+            // Android host tests run on the build machine's JVM, so they use the JVM test
+            // helpers and the host's JNI library (not the Android ones).
+            if (name == "androidHostTest") {
+                kotlin.srcDir("src/jvmTest/kotlin")
             }
         }
     }
 }
 
-tasks.matching { it.name == "jvmProcessResources" || it.name == "jvmSourcesJar" }
+tasks.matching {
+    it.name == "jvmProcessResources" || it.name == "jvmSourcesJar"
+}
     .configureEach { dependsOn(jniStage) }
+
+// Package the JNI libraries into the AAR (jni/<abi>/libtkmp_jni.so).
+extensions.getByType<com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension>().onVariants { variant ->
+    variant.sources.jniLibs?.addStaticSourceDirectory(androidJniLibsDir.get().asFile.path)
+}
+tasks.matching { it.name.endsWith("JniLibFolders") || it.name.endsWith("JniLibsProjectOnly") }
+    .configureEach { dependsOn(androidJniStages) }
+
+// Host tests of the Android target run on the build machine's JVM: load the host JNI library
+// through java.library.path (NativeLoader falls back to System.loadLibrary, as Android does).
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    dependsOn(jniStage)
+    (this as Test).systemProperty(
+        "java.library.path",
+        jvmNativesDir.get().dir("native/$hostOs-$hostArch").asFile.path,
+    )
+}
+
+// Fixtures for the on-device tests, packaged as resources under native/tests/data/.
+val androidTestAssets = tasks.register<Copy>("tkmpStageAndroidTestAssets") {
+    from("native/tests/data")
+    into(androidAssetsDir.map { it.dir("native/tests/data") })
+}
+tasks.matching { it.name.contains("DeviceTest") && (it.name.contains("JavaRes") || it.name.contains("Resources")) }
+    .configureEach { dependsOn(androidTestAssets) }

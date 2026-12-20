@@ -75,3 +75,4 @@ internal actual fun makeReadOnly(path: String) {
 }
 
 internal actual val isRoot: Boolean = platform.posix.getuid() == 0u
+internal actual fun directoryPath(): String = "src"
