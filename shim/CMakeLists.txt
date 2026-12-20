@@ -53,6 +53,10 @@ set(TKMP_INCLUDES
   ${CMAKE_CURRENT_BINARY_DIR}/taglib ${CMAKE_CURRENT_BINARY_DIR}/taglib/taglib)
 
 add_library(tkmp_static STATIC src/tkmp.cpp)
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  # Kotlin/Native's mingw toolchain: see the file for why.
+  target_sources(tkmp_static PRIVATE src/mingw_compat.cpp)
+endif()
 target_include_directories(tkmp_static PRIVATE ${TKMP_INCLUDES})
 target_link_libraries(tkmp_static PRIVATE tag)
 set_target_properties(tkmp_static PROPERTIES OUTPUT_NAME tkmp)

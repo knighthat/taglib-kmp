@@ -71,10 +71,10 @@ internal actual fun openNativeFile(
             }
     }
     if (handle == null) throwFor(err.value, source.describe())
-    LinuxNativeFile(handle)
+    NativeBackedFile(handle)
 }
 
-private class LinuxNativeFile(private var handle: CPointer<tkmp_file>?) : NativeFile {
+private class NativeBackedFile(private var handle: CPointer<tkmp_file>?) : NativeFile {
     private fun h(): CPointer<tkmp_file> = checkNotNull(handle) { "File is closed" }
 
     override fun audioProperties(): AudioProperties? = memScoped {

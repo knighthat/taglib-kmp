@@ -1,4 +1,6 @@
 headers = tkmp.h
 package = me.knighthat.taglib.cinterop
 staticLibraries = libtkmp.a libtag.a libtkmp_z.a
-linkerOpts = -lstdc++ -lm
+linkerOpts.linux = -lstdc++ -lm
+# Link libstdc++ statically: its import library would make every executable need libstdc++-6.dll.
+linkerOpts.mingw = -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic

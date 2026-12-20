@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -62,40 +64,78 @@ val jniStage = tasks.register<Copy>("tkmpStageJni") {
     into(jvmNativesDir.map { it.dir("native/$hostOs-$hostArch") })
 }
 
-// Linux x64 (Kotlin/Native): static libraries built with Kotlin/Native's bundled gcc,
-// so they link against the same glibc sysroot Kotlin/Native uses.
-val konanHome = providers.environmentVariable("KONAN_DATA_DIR")
+// Kotlin/Native targets: static libraries (libtkmp.a, libtag.a, libtkmp_z.a) built with the
+// toolchain Kotlin/Native itself uses, so they link against the same sysroot. Cross-building
+// is done from a Linux x64 host.
+val konanDeps = providers.environmentVariable("KONAN_DATA_DIR")
     .orElse(File(System.getProperty("user.home"), ".konan").path)
-val linuxX64Dir = layout.buildDirectory.dir("native/linuxX64")
-val linuxX64Configure = tasks.register<Exec>("tkmpConfigureLinuxX64") {
-    group = "tkmp"
-    enabled = hostOs == "linux" && hostArch == "x86_64"
-    inputs.files(shimDir.file("CMakeLists.txt"), shimDir.file("toolchains/konan-linux-x64.cmake"))
-    outputs.file(linuxX64Dir.map { it.file("CMakeCache.txt") })
-    environment(
-        "KONAN_GCC_DIR",
-        konanHome.map { "$it/dependencies/x86_64-unknown-linux-gnu-gcc-8.3.0-glibc-2.19-kernel-4.9-2" }.get(),
-    )
-    commandLine(
-        cmake.get(), "-S", shimDir.asFile, "-B", linuxX64Dir.get().asFile,
-        "-DCMAKE_TOOLCHAIN_FILE=${shimDir.file("toolchains/konan-linux-x64.cmake").asFile}",
-        "-DCMAKE_BUILD_TYPE=Release",
-    )
+    .map { "$it/dependencies" }
+val canBuildKonanLibs = hostOs == "linux" && hostArch == "x86_64"
+
+/** Registers configure + build tasks for [target]; returns the build task. */
+fun registerStaticLibs(
+    target: String,
+    toolchain: String,
+    env: Map<String, String>,
+): TaskProvider<Exec> {
+    val dir = layout.buildDirectory.dir("native/$target")
+    val toolchainFile = shimDir.file("toolchains/$toolchain")
+    val configure = tasks.register<Exec>("tkmpConfigure${target.replaceFirstChar { it.uppercase() }}") {
+        group = "tkmp"
+        enabled = canBuildKonanLibs
+        inputs.files(shimDir.file("CMakeLists.txt"), toolchainFile)
+        outputs.file(dir.map { it.file("CMakeCache.txt") })
+        environment(env)
+        commandLine(
+            cmake.get(), "-S", shimDir.asFile, "-B", dir.get().asFile,
+            "-DCMAKE_TOOLCHAIN_FILE=${toolchainFile.asFile}", "-DCMAKE_BUILD_TYPE=Release",
+        )
+    }
+    return tasks.register<Exec>("tkmpBuild${target.replaceFirstChar { it.uppercase() }}") {
+        group = "tkmp"
+        enabled = canBuildKonanLibs
+        dependsOn(configure)
+        inputs.files(nativeInputs)
+        outputs.files(
+            dir.map { it.file("libtkmp.a") },
+            dir.map { it.file("taglib/taglib/libtag.a") },
+            dir.map { it.file("zlib/libtkmp_z.a") },
+        )
+        environment(env)
+        commandLine(
+            cmake.get(), "--build", dir.get().asFile,
+            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
+        )
+    }
 }
-val linuxX64Build = tasks.register<Exec>("tkmpBuildLinuxX64") {
-    group = "tkmp"
-    enabled = hostOs == "linux" && hostArch == "x86_64"
-    dependsOn(linuxX64Configure)
-    inputs.files(nativeInputs)
-    outputs.files(
-        linuxX64Dir.map { it.file("libtkmp.a") },
-        linuxX64Dir.map { it.file("taglib/taglib/libtag.a") },
-        linuxX64Dir.map { it.file("zlib/libtkmp_z.a") },
-    )
-    commandLine(
-        cmake.get(), "--build", linuxX64Dir.get().asFile,
-        "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
-    )
+
+val linuxX64Build = registerStaticLibs(
+    "linuxX64", "konan-linux-x64.cmake",
+    mapOf("KONAN_GCC_DIR" to konanDeps.get() + "/x86_64-unknown-linux-gnu-gcc-8.3.0-glibc-2.19-kernel-4.9-2"),
+)
+val mingwX64Build = registerStaticLibs(
+    "mingwX64", "konan-mingw-x64.cmake",
+    mapOf(
+        "KONAN_LLVM_DIR" to konanDeps.get() + "/llvm-21-x86_64-linux-essentials-116",
+        "KONAN_MINGW_DIR" to konanDeps.get() + "/msys2-mingw-w64-x86_64-2",
+    ),
+)
+
+/** Binds the `tkmp` C interop of [target] to the libraries built by [build]. */
+fun KotlinNativeTarget.tkmpInterop(name: String, build: TaskProvider<Exec>) {
+    val dir = layout.buildDirectory.dir("native/$name").get()
+    compilations.getByName("main").cinterops.create("tkmp") {
+        definitionFile = layout.projectDirectory.file("src/nativeInterop/cinterop/tkmp.def")
+        includeDirs(shimDir.dir("include"))
+        extraOpts("-libraryPath", dir.asFile.path)
+        extraOpts("-libraryPath", dir.dir("taglib/taglib").asFile.path)
+        extraOpts("-libraryPath", dir.dir("zlib").asFile.path)
+        // Re-run when the native libraries change, otherwise a stale libtag.a is reused.
+        tasks.named(interopProcessingTaskName) {
+            dependsOn(build)
+            inputs.files(build.map { it.outputs.files })
+        }
+    }
 }
 
 kotlin {
@@ -141,22 +181,20 @@ kotlin {
     watchosDeviceArm64()
 
     // Linux / Windows
-    linuxX64 {
-        compilations.getByName("main").cinterops.create("tkmp") {
-            definitionFile = layout.projectDirectory.file("src/nativeInterop/cinterop/tkmp.def")
-            includeDirs(shimDir.dir("include"))
-            extraOpts("-libraryPath", linuxX64Dir.get().asFile.path)
-            extraOpts("-libraryPath", linuxX64Dir.get().dir("taglib/taglib").asFile.path)
-            extraOpts("-libraryPath", linuxX64Dir.get().dir("zlib").asFile.path)
-            // Re-run when the native libraries change, otherwise a stale libtag.a is reused.
-            tasks.named(interopProcessingTaskName) {
-                dependsOn(linuxX64Build)
-                inputs.files(linuxX64Build.map { it.outputs.files })
+    linuxX64 { tkmpInterop("linuxX64", linuxX64Build) }
+    linuxArm64()
+    mingwX64 { tkmpInterop("mingwX64", mingwX64Build) }
+
+    // linuxX64 and mingwX64 share one binding over the C interop ("tkmpNativeMain").
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("tkmpNative") {
+                withLinuxX64()
+                withMingwX64()
             }
         }
     }
-    linuxArm64()
-    mingwX64()
 
     sourceSets {
         commonMain.dependencies {
@@ -169,7 +207,7 @@ kotlin {
         }
         // Targets whose native binding is not implemented yet share a stub.
         val unsupported = setOf(
-            "jsMain", "wasmJsMain", "wasmWasiMain", "androidMain", "linuxArm64Main", "mingwX64Main",
+            "jsMain", "wasmJsMain", "wasmWasiMain", "androidMain", "linuxArm64Main",
             "macosArm64Main", "iosX64Main", "iosArm64Main", "iosSimulatorArm64Main",
             "tvosArm64Main", "tvosSimulatorArm64Main",
             "watchosArm64Main", "watchosSimulatorArm64Main", "watchosDeviceArm64Main",
