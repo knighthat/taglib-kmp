@@ -17,15 +17,33 @@ if(NOT MSVC)
   add_compile_options(-Os -DNDEBUG -ffunction-sections -fdata-sections)
 endif()
 
-# TagLib (git submodule at ../native).
-# WITH_ZLIB=OFF keeps host zlib out of Kotlin/Native builds; compressed ID3v2
-# frames are therefore unsupported for now.
+# zlib (git submodule at zlib), vendored so every target behaves the same.
+# TagLib only inflates (compressed ID3v2 frames), so the inflate half is enough.
+set(ZLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib)
+add_library(tkmp_zlib STATIC
+  ${ZLIB_DIR}/adler32.c ${ZLIB_DIR}/crc32.c ${ZLIB_DIR}/inffast.c
+  ${ZLIB_DIR}/inflate.c ${ZLIB_DIR}/inftrees.c ${ZLIB_DIR}/zutil.c)
+target_include_directories(tkmp_zlib PUBLIC $<BUILD_INTERFACE:${ZLIB_DIR}>)
+set_target_properties(tkmp_zlib PROPERTIES
+  OUTPUT_NAME tkmp_z
+  ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/zlib)
+add_library(ZLIB::ZLIB ALIAS tkmp_zlib)
+# TagLib's install(EXPORT) refuses a dependency that is in no export set. Nothing is installed.
+install(TARGETS tkmp_zlib EXPORT tkmp_zlib_targets ARCHIVE DESTINATION lib)
+install(EXPORT tkmp_zlib_targets DESTINATION lib/cmake/tkmp)
+
+# TagLib (git submodule at ../native). Its find_package(ZLIB) is satisfied by the
+# vendored copy: the cache variables below make CMake's FindZLIB accept them, and the
+# ZLIB::ZLIB target above already exists.
+set(ZLIB_INCLUDE_DIR ${ZLIB_DIR} CACHE PATH "" FORCE)
+set(ZLIB_LIBRARY tkmp_zlib CACHE STRING "" FORCE)
+set(ZLIB_LIBRARY_RELEASE tkmp_zlib CACHE STRING "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(WITH_ZLIB OFF CACHE BOOL "" FORCE)
+set(WITH_ZLIB ON CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../native taglib EXCLUDE_FROM_ALL)
 
 set(TAGLIB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../native/taglib)

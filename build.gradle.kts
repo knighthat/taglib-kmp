@@ -90,10 +90,11 @@ val linuxX64Build = tasks.register<Exec>("tkmpBuildLinuxX64") {
     outputs.files(
         linuxX64Dir.map { it.file("libtkmp.a") },
         linuxX64Dir.map { it.file("taglib/taglib/libtag.a") },
+        linuxX64Dir.map { it.file("zlib/libtkmp_z.a") },
     )
     commandLine(
         cmake.get(), "--build", linuxX64Dir.get().asFile,
-        "--target", "tkmp_static", "--target", "tag", "--parallel",
+        "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
     )
 }
 
@@ -146,6 +147,7 @@ kotlin {
             includeDirs(shimDir.dir("include"))
             extraOpts("-libraryPath", linuxX64Dir.get().asFile.path)
             extraOpts("-libraryPath", linuxX64Dir.get().dir("taglib/taglib").asFile.path)
+            extraOpts("-libraryPath", linuxX64Dir.get().dir("zlib").asFile.path)
             // Re-run when the native libraries change, otherwise a stale libtag.a is reused.
             tasks.named(interopProcessingTaskName) {
                 dependsOn(linuxX64Build)
