@@ -18,20 +18,20 @@ class ErrorTest {
 
     @Test
     fun missingFileIsNotFound() {
-        if (!TagLib.isSupported) return
+        if (!TagLib.isSupported || !pathsSupported) return
         val e = assertFailsWith<FileNotFoundException> { AudioFile.open("/nonexistent/dir/song.mp3") }
         assertTrue("/nonexistent/dir/song.mp3" in e.message.orEmpty(), e.message)
     }
 
     @Test
     fun directoryIsAnIllegalArgument() {
-        if (!TagLib.isSupported) return
+        if (!TagLib.isSupported || !pathsSupported) return
         assertFailsWith<IllegalArgumentException> { AudioFile.open(directoryPath()) }
     }
 
     @Test
     fun writeAccessIsCheckedBeforeOpening() {
-        if (!TagLib.isSupported || isRoot) return
+        if (!TagLib.isSupported || !pathsSupported || isRoot) return
         withTemp("a.flac", readFile(flac)) { path ->
             makeReadOnly(path)
             assertFailsWith<FileAccessDeniedException> { AudioFile.open(path) }
@@ -42,11 +42,13 @@ class ErrorTest {
     @Test
     fun unreadableContentWithSupportedExtensionIsCorrupted() {
         if (!TagLib.isSupported) return
-        withTemp("song.ogg", ByteArray(64) { 7 }) {
-            assertFailsWith<CorruptedFileException> { AudioFile.open(it) }
-        }
-        withTemp("track.flac", ByteArray(0)) {
-            assertFailsWith<CorruptedFileException> { AudioFile.open(it) }
+        if (pathsSupported) {
+            withTemp("song.ogg", ByteArray(64) { 7 }) {
+                assertFailsWith<CorruptedFileException> { AudioFile.open(it) }
+            }
+            withTemp("track.flac", ByteArray(0)) {
+                assertFailsWith<CorruptedFileException> { AudioFile.open(it) }
+            }
         }
         assertFailsWith<CorruptedFileException> {
             AudioFile.open(AudioSource.Bytes(ByteArray(64) { 7 }, "song.flac"))
@@ -56,11 +58,13 @@ class ErrorTest {
     @Test
     fun unrecognisedContentWithoutSupportedExtensionIsUnsupported() {
         if (!TagLib.isSupported) return
-        withTemp("notes.txt", "hello".encodeToByteArray()) {
-            assertFailsWith<UnsupportedFormatException> { AudioFile.open(it) }
-        }
-        withTemp("empty.bin", ByteArray(0)) {
-            assertFailsWith<UnsupportedFormatException> { AudioFile.open(it) }
+        if (pathsSupported) {
+            withTemp("notes.txt", "hello".encodeToByteArray()) {
+                assertFailsWith<UnsupportedFormatException> { AudioFile.open(it) }
+            }
+            withTemp("empty.bin", ByteArray(0)) {
+                assertFailsWith<UnsupportedFormatException> { AudioFile.open(it) }
+            }
         }
         assertFailsWith<UnsupportedFormatException> { AudioFile.open(AudioSource.Bytes(ByteArray(64) { 7 })) }
     }
@@ -68,7 +72,7 @@ class ErrorTest {
     @Test
     fun fileProblemsShareOneParent() {
         if (!TagLib.isSupported) return
-        assertFailsWith<TagLibIOException> { AudioFile.open("/nonexistent/song.mp3") }
+        if (pathsSupported) assertFailsWith<TagLibIOException> { AudioFile.open("/nonexistent/song.mp3") }
         assertFailsWith<TagLibIOException> { AudioFile.open(AudioSource.Bytes(ByteArray(64) { 7 })) }
     }
 

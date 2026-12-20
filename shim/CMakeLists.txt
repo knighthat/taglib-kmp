@@ -11,6 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(TKMP_JNI "Build the JNI shared library" OFF)
+option(TKMP_WASM "Build tkmp.wasm (wasi-sdk reactor module, bytes only)" OFF)
 
 # Size: optimise for size and let the linker drop unused sections.
 if(NOT MSVC)
@@ -79,4 +80,25 @@ if(TKMP_JNI)
       target_link_libraries(tkmp_jni PRIVATE -static-libstdc++ -static-libgcc)
     endif()
   endif()
+endif()
+
+if(TKMP_WASM)
+  # A WASI "reactor": no main(), the shim functions are exported and driven from JS.
+  # Only byte input works: paths and descriptors need a host file system.
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/tkmp.h TKMP_DECLS REGEX "tkmp_[a-z_]+\\(")
+  set(TKMP_EXPORTS malloc free)
+  foreach(line IN LISTS TKMP_DECLS)
+    if(line MATCHES "(tkmp_[a-z_]+)\\(")
+      list(APPEND TKMP_EXPORTS ${CMAKE_MATCH_1})
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES TKMP_EXPORTS)
+  add_executable(tkmp_wasm src/tkmp.cpp)
+  target_include_directories(tkmp_wasm PRIVATE ${TKMP_INCLUDES})
+  target_link_libraries(tkmp_wasm PRIVATE tag unwind)
+  target_link_options(tkmp_wasm PRIVATE -mexec-model=reactor -Wl,--gc-sections -Wl,--strip-all)
+  foreach(sym IN LISTS TKMP_EXPORTS)
+    target_link_options(tkmp_wasm PRIVATE -Wl,--export=${sym})
+  endforeach()
+  set_target_properties(tkmp_wasm PROPERTIES OUTPUT_NAME tkmp SUFFIX .wasm)
 endif()

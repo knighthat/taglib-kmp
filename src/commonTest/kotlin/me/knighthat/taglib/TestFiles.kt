@@ -22,3 +22,9 @@ internal expect val isRoot: Boolean
 
 /** A path that exists and is a directory. */
 internal expect fun directoryPath(): String
+
+/** Whether [AudioSource.Path] works here (not on JS or Wasm, which have bytes only). */
+internal expect val pathsSupported: Boolean
+
+/** Whether the broken-length ID3v2 fixture can be saved (WebAssembly traps on it, see CompressedFrameTest). */
+internal expect val savesBrokenLengthFrame: Boolean

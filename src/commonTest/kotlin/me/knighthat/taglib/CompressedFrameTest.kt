@@ -2,6 +2,7 @@ package me.knighthat.taglib
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -27,6 +28,13 @@ class CompressedFrameTest {
         }
 
         if (!edit) return
+
+        if (!savesBrokenLengthFrame && name.endsWith("_invalid.mp3")) {
+            // WebAssembly traps on the negative memmove instead of getting lucky: it must surface
+            // as a TagLibException, not a raw runtime error.
+            assertFailsWith<TagLibException> { AudioFile.editBytes(bytes, name) { title = "Edited" } }
+            return
+        }
 
         // Editing another tag must not drop the compressed frame.
         val edited = AudioFile.editBytes(bytes, name) { title = "Edited" }

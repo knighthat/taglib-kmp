@@ -137,7 +137,7 @@ class FormatTest {
 
     @Test
     fun editPathAll() = forEachFixture { f, bytes ->
-        if (!f.writable) return@forEachFixture
+        if (!f.writable || !pathsSupported) return@forEachFixture
         val path = writeTempFile(f.file, bytes)
         try {
             AudioFile.open(path).use { file ->

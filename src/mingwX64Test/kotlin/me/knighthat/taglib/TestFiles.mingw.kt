@@ -61,3 +61,5 @@ internal actual fun makeReadOnly(path: String) {
 
 internal actual val isRoot: Boolean = false
 internal actual fun directoryPath(): String = "src"
+internal actual val pathsSupported: Boolean = true
+internal actual val savesBrokenLengthFrame: Boolean = true
