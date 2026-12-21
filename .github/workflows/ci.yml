@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+env:
+  WASI_SDK_VERSION: "35"
+
+jobs:
+  linux:
+    name: Linux (JVM, linuxX64, Android host, JS, wasmJs)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: gradle/actions/setup-gradle@v4
+      - name: wasi-sdk
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz" \
+            | tar xz -C build/toolchains
+      # ANDROID_HOME and ANDROID_NDK_ROOT are provided by the runner image.
+      - name: Test
+        run: ./gradlew jvmTest linuxX64Test testAndroidHostTest jsNodeTest wasmJsNodeTest assembleAndroidDeviceTest
+
+  apple:
+    name: Apple (macOS, iOS simulator)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # The Linux and mingw static libraries are built on Linux; the metadata of the shared
+      # source set needs them, so build only the Apple targets here.
+      - name: Test
+        run: ./gradlew macosArm64Test iosSimulatorArm64Test linkDebugTestIosArm64 linkDebugTestTvosArm64 linkDebugTestWatchosDeviceArm64
+
+  windows:
+    name: Windows (JVM, MinGW-w64 JNI library)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test
+        env:
+          CMAKE_GENERATOR: Ninja
+          CC: gcc
+          CXX: g++
+        run: ./gradlew jvmTest

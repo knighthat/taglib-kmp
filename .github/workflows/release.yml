@@ -1,0 +1,191 @@
+name: Release
+
+# Builds every artifact on a host that can, signs them into per-job Maven staging directories,
+# merges those into one bundle and uploads it to the Central Portal. The upload is
+# USER_MANAGED: finish it by pressing "Publish" in the portal.
+# Tags are the version, YYYY.MM.DD (no prefix); the GitHub release is named vYYYY.MM.DD.
+on:
+  push:
+    tags: ["[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, as YYYY.MM.DD
+        required: true
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+  WASI_SDK_VERSION: "35"
+  SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+  SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+
+jobs:
+  version:
+    name: check version
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require a real date as YYYY.MM.DD
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || ! date -d "${VERSION//./-}" >/dev/null 2>&1; then
+            echo "::error::'$VERSION' is not a YYYY.MM.DD date"
+            exit 1
+          fi
+
+  # One taglib-natives-<os>-<arch> artifact per platform, on a matching host.
+  natives:
+    needs: version
+    name: natives ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-22.04, shell: bash }
+          - { platform: linux-aarch64, runner: ubuntu-22.04-arm, shell: bash }
+          - { platform: macos-aarch64, runner: macos-15, shell: bash }
+          - { platform: macos-x86_64, runner: macos-15-intel, shell: bash }
+          - { platform: windows-x86_64, runner: windows-2025, shell: "msys2 {0}" }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Publish to staging
+        env:
+          CMAKE_GENERATOR: ${{ runner.os == 'Windows' && 'Ninja' || '' }}
+          CC: ${{ runner.os == 'Windows' && 'gcc' || '' }}
+          CXX: ${{ runner.os == 'Windows' && 'g++' || '' }}
+        run: ./gradlew jvmTest publishNativesPublicationToStagingRepository
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-natives-${{ matrix.platform }}
+          path: build/staging
+
+  # Everything Linux can build, plus the static libraries and tkmp.wasm the Apple job needs.
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: gradle/actions/setup-gradle@v4
+      - name: wasi-sdk
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz" \
+            | tar xz -C build/toolchains
+      - name: Test
+        run: ./gradlew jvmTest linuxX64Test testAndroidHostTest jsNodeTest wasmJsNodeTest
+      - name: Publish to staging
+        run: >
+          ./gradlew
+          publishJvmPublicationToStagingRepository
+          publishAndroidPublicationToStagingRepository
+          publishJsPublicationToStagingRepository
+          publishWasmJsPublicationToStagingRepository
+          publishWasmWasiPublicationToStagingRepository
+          publishLinuxX64PublicationToStagingRepository
+          publishLinuxArm64PublicationToStagingRepository
+          publishMingwX64PublicationToStagingRepository
+          publishWatchosArm64PublicationToStagingRepository
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-linux
+          path: build/staging
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-native
+          path: |
+            build/native/linuxX64
+            build/native/mingwX64
+            build/native/wasm/tkmp.wasm
+
+  apple:
+    needs: linux
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: prebuilt-native
+          path: build/native
+      - name: Test
+        run: ./gradlew macosArm64Test iosSimulatorArm64Test
+      - name: Publish to staging
+        run: >
+          ./gradlew
+          publishKotlinMultiplatformPublicationToStagingRepository
+          publishMacosArm64PublicationToStagingRepository
+          publishIosArm64PublicationToStagingRepository
+          publishIosSimulatorArm64PublicationToStagingRepository
+          publishIosX64PublicationToStagingRepository
+          publishTvosArm64PublicationToStagingRepository
+          publishTvosSimulatorArm64PublicationToStagingRepository
+          publishWatchosDeviceArm64PublicationToStagingRepository
+          publishWatchosSimulatorArm64PublicationToStagingRepository
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-apple
+          path: build/staging
+
+  upload:
+    needs: [natives, linux, apple]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: staging-*
+          path: bundle
+          merge-multiple: true
+      - name: Zip and upload to the Central Portal
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          (cd bundle && zip -qr ../bundle.zip .)
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)" \
+            -F "bundle=@bundle.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?name=taglib-kmp-${VERSION}&publishingType=USER_MANAGED"
+
+  release:
+    needs: upload
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      # For a manual run this also creates the tag on the built commit.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "v$VERSION" --generate-notes

@@ -76,7 +76,10 @@ if(TKMP_JNI)
     target_link_options(tkmp_jni PRIVATE -Wl,-dead_strip -Wl,-x)
   elseif(NOT MSVC)
     target_link_options(tkmp_jni PRIVATE -Wl,--gc-sections -Wl,--strip-all)
-    if(NOT WIN32 AND NOT ANDROID) # Android: -DANDROID_STL=c++_static does this
+    if(MINGW)
+      # A plain gcc/MinGW-w64 build (CI's Windows runner): no libstdc++-6.dll / libwinpthread-1.dll.
+      target_link_libraries(tkmp_jni PRIVATE -static)
+    elseif(NOT WIN32 AND NOT ANDROID) # Android: -DANDROID_STL=c++_static does this
       target_link_libraries(tkmp_jni PRIVATE -static-libstdc++ -static-libgcc)
     endif()
   endif()
