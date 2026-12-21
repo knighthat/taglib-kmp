@@ -3,37 +3,41 @@ name: Release
 # Builds every artifact on a host that can, signs them into per-job Maven staging directories,
 # merges those into one bundle and uploads it to the Central Portal. The upload is
 # USER_MANAGED: finish it by pressing "Publish" in the portal.
-# Tags are the version, YYYY.MM.DD (no prefix); the GitHub release is named vYYYY.MM.DD.
+# Started by hand, with nothing to fill in: the version is today's date (UTC) as YYYY.MM.DD. It is
+# also the tag, and the GitHub release is named vYYYY.MM.DD.
 on:
-  push:
-    tags: ["[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]"]
   workflow_dispatch:
-    inputs:
-      version:
-        description: Version to publish, as YYYY.MM.DD
-        required: true
 
 env:
-  VERSION: ${{ github.event.inputs.version || github.ref_name }}
   WASI_SDK_VERSION: "35"
   SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
   SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
 
 jobs:
+  # Decided once, so that every job agrees even when a run crosses midnight.
   version:
-    name: check version
+    name: pick version
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.today.outputs.version }}
     steps:
-      - name: Require a real date as YYYY.MM.DD
+      - name: Use today's date
+        id: today
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || ! date -d "${VERSION//./-}" >/dev/null 2>&1; then
-            echo "::error::'$VERSION' is not a YYYY.MM.DD date"
+          version=$(date -u +%Y.%m.%d)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" >/dev/null 2>&1; then
+            echo "::error::$version is already released; Maven Central versions cannot be replaced"
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   # One taglib-natives-<os>-<arch> artifact per platform, on a matching host.
   natives:
     needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     name: natives ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -77,6 +81,8 @@ jobs:
   # Everything Linux can build, plus the static libraries and tkmp.wasm the Apple job needs.
   linux:
     needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +128,9 @@ jobs:
             build/native/wasm/tkmp.wasm
 
   apple:
-    needs: linux
+    needs: [version, linux]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -157,7 +165,9 @@ jobs:
           path: build/staging
 
   upload:
-    needs: [natives, linux, apple]
+    needs: [version, natives, linux, apple]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -177,12 +187,14 @@ jobs:
             "https://central.sonatype.com/api/v1/publisher/upload?name=taglib-kmp-${VERSION}&publishingType=USER_MANAGED"
 
   release:
-    needs: upload
+    needs: [version, upload]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      # For a manual run this also creates the tag on the built commit.
+      # Creates the tag on the built commit.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
