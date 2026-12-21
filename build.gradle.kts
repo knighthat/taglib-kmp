@@ -60,6 +60,10 @@ val jniBuild = tasks.register<Exec>("tkmpBuildJni") {
     inputs.files(nativeInputs)
     outputs.file(jniBuildDir.map { it.file(jniLibName) })
     commandLine(cmake.get(), "--build", jniBuildDir.get().asFile, "--target", "tkmp_jni", "--config", "Release", "--parallel")
+    // Checked here: the Copy that stages a missing file is just skipped (NO-SOURCE), which
+    // would ship a natives jar without a library.
+    val library = jniBuildDir.map { it.file(jniLibName) }
+    doLast { check(library.get().asFile.exists()) { "JNI library not built: ${library.get().asFile}" } }
 }
 val jvmNativesDir = layout.buildDirectory.dir("generated/jvmNatives")
 val jniStage = tasks.register<Copy>("tkmpStageJni") {
@@ -76,17 +80,35 @@ val konanDeps = providers.environmentVariable("KONAN_DATA_DIR")
     .map { "$it/dependencies" }
 val canBuildKonanLibs = hostOs == "linux" && hostArch == "x86_64"
 
+// On a fresh machine (CI) those toolchains are not there yet: Kotlin/Native only downloads them
+// when it first compiles, which is after CMake needs them. Ask its compiler to fetch them now.
+val konanHome = konanDeps.map {
+    val data = File(it).parent
+    "$data/kotlin-native-prebuilt-linux-x86_64-${libs.versions.kotlin.get()}"
+}
+
+fun registerToolchainDownload(target: String, konanTarget: String): TaskProvider<Exec> =
+    tasks.register<Exec>("tkmpToolchain${target.replaceFirstChar { it.uppercase() }}") {
+        group = "tkmp"
+        enabled = canBuildKonanLibs
+        dependsOn("downloadKotlinNativeDistribution")
+        commandLine(konanHome.get() + "/bin/konanc", "-Xcheck-dependencies", "-target", konanTarget)
+    }
+
 /** Registers configure + build tasks for [target]; returns the build task. */
 fun registerStaticLibs(
     target: String,
     toolchain: String,
     env: Map<String, String>,
+    konanTarget: String,
 ): TaskProvider<Exec> {
+    val download = registerToolchainDownload(target, konanTarget)
     val dir = layout.buildDirectory.dir("native/$target")
     val toolchainFile = shimDir.file("toolchains/$toolchain")
     val configure = tasks.register<Exec>("tkmpConfigure${target.replaceFirstChar { it.uppercase() }}") {
         group = "tkmp"
         enabled = canBuildKonanLibs
+        dependsOn(download)
         inputs.files(shimDir.file("CMakeLists.txt"), toolchainFile)
         outputs.file(dir.map { it.file("CMakeCache.txt") })
         environment(env)
@@ -116,6 +138,7 @@ fun registerStaticLibs(
 val linuxX64Build = registerStaticLibs(
     "linuxX64", "konan-linux-x64.cmake",
     mapOf("KONAN_GCC_DIR" to konanDeps.get() + "/x86_64-unknown-linux-gnu-gcc-8.3.0-glibc-2.19-kernel-4.9-2"),
+    "linux_x64",
 )
 val mingwX64Build = registerStaticLibs(
     "mingwX64", "konan-mingw-x64.cmake",
@@ -123,6 +146,7 @@ val mingwX64Build = registerStaticLibs(
         "KONAN_LLVM_DIR" to konanDeps.get() + "/llvm-21-x86_64-linux-essentials-116",
         "KONAN_MINGW_DIR" to konanDeps.get() + "/msys2-mingw-w64-x86_64-2",
     ),
+    "mingw_x64",
 )
 
 // Apple: the same static libraries built with Apple clang from the Xcode SDKs (a Mac only; on
