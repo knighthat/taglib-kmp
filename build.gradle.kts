@@ -491,6 +491,13 @@ rootProject.plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.Was
     rootProject.extensions.getByType<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec>().download = false
 }
 
+// The npm lock files record the project version, so a release build (VERSION set) always differs
+// from the committed ones. Nothing is published to npm: leave the lock files alone then.
+if (providers.environmentVariable("VERSION").isPresent) {
+    rootProject.tasks.matching { it.name == "kotlinStorePackageLock" || it.name == "kotlinWasmStorePackageLock" }
+        .configureEach { enabled = false }
+}
+
 // ---------------------------------------------------------------------------
 // Publishing (Maven Central, Central Portal). The JVM jar carries no native code: each
 // platform's JNI library is its own artifact, `taglib-natives-<os>-<arch>`, built by the CI
@@ -541,9 +548,6 @@ if (hostPlatform in nativePlatforms) {
 // Every publication gets the same POM, an empty javadoc jar (Central requires one) and, when
 // SIGNING_KEY is set, a signature. They go to build/staging in Maven layout; CI zips that and
 // uploads it to the Central Portal (the Portal takes a bundle, not a Gradle repository).
-val emptyJavadocJar = tasks.register<Jar>("tkmpEmptyJavadocJar") {
-    archiveClassifier = "javadoc"
-}
 publishing {
     repositories {
         maven {
@@ -552,7 +556,15 @@ publishing {
         }
     }
     publications.withType<MavenPublication>().configureEach {
-        if (name != "natives") artifact(emptyJavadocJar)
+        // One jar per publication: a shared one gets a shared signature file, which ties every
+        // publish task to all the signing tasks, and so to every target's build.
+        if (name != "natives") {
+            val publication = name
+            artifact(tasks.register<Jar>("tkmp${publication.replaceFirstChar { it.uppercase() }}JavadocJar") {
+                archiveBaseName = "taglib-kmp-$publication"
+                archiveClassifier = "javadoc"
+            })
+        }
         pom {
             name = "taglib-kmp"
             description = "Kotlin Multiplatform wrapper around TagLib: read and write audio tags and cover art."
@@ -592,8 +604,6 @@ signing {
         sign(publishing.publications)
     }
 }
-// Gradle cannot see that each publish task reads the signatures of every publication.
-tasks.withType<AbstractPublishToMaven>().configureEach { dependsOn(tasks.withType<Sign>()) }
 
 // Simulator tests run elsewhere than the project directory and need to be told where the fixtures
 // are. `simctl` hands a child only the variables prefixed with SIMCTL_CHILD_.

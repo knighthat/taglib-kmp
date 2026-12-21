@@ -21,6 +21,20 @@ jobs:
     outputs:
       version: ${{ steps.today.outputs.version }}
     steps:
+      # A secret that is not set arrives as an empty string; fail before the long builds.
+      - name: Check the secrets
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          missing=0
+          for name in SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret $name is not set"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Use today's date
         id: today
         env:
