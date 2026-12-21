@@ -3,7 +3,29 @@ name: CI
 on:
   push:
     branches: [main, master]
+    # Only what can change a test result: docs, licenses and the like do not start a run.
+    paths:
+      - "src/**"
+      - "shim/**"
+      - "native" # the TagLib submodule
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "gradlew*"
+      - "kotlin-js-store/**"
+      - ".github/workflows/ci.yml"
   pull_request:
+    # Only what can change a test result: docs, licenses and the like do not start a run.
+    paths:
+      - "src/**"
+      - "shim/**"
+      - "native" # the TagLib submodule
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "gradlew*"
+      - "kotlin-js-store/**"
+      - ".github/workflows/ci.yml"
 
 env:
   WASI_SDK_VERSION: "35"
