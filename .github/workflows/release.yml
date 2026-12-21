@@ -11,7 +11,7 @@ on:
 env:
   WASI_SDK_VERSION: "35"
   SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-  SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+  SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
 
 jobs:
   # Decided once, so that every job agrees even when a run crosses midnight.
@@ -24,11 +24,11 @@ jobs:
       # A secret that is not set arrives as an empty string; fail before the long builds.
       - name: Check the secrets
         env:
-          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
-          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
           missing=0
-          for name in SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD; do
+          for name in SIGNING_KEY SIGNING_KEY_PASSWORD MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD; do
             if [ -z "${!name}" ]; then
               echo "::error::secret $name is not set"
               missing=1
@@ -191,12 +191,12 @@ jobs:
           merge-multiple: true
       - name: Zip and upload to the Central Portal
         env:
-          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
-          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
           (cd bundle && zip -qr ../bundle.zip .)
           curl --fail-with-body -sS -X POST \
-            -H "Authorization: Bearer $(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)" \
+            -H "Authorization: Bearer $(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)" \
             -F "bundle=@bundle.zip" \
             "https://central.sonatype.com/api/v1/publisher/upload?name=taglib-kmp-${VERSION}&publishingType=USER_MANAGED"
 

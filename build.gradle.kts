@@ -600,7 +600,7 @@ publishing {
 signing {
     val key = providers.environmentVariable("SIGNING_KEY")
     if (key.isPresent) {
-        useInMemoryPgpKeys(key.get(), providers.environmentVariable("SIGNING_PASSWORD").orNull)
+        useInMemoryPgpKeys(key.get(), providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull)
         sign(publishing.publications)
     }
 }
