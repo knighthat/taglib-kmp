@@ -17,6 +17,9 @@ version = System.getenv("VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.0-SNAPSHO
 // CMake comes from `-Ptkmp.cmake=/path/to/cmake`, default `cmake` on PATH.
 // ---------------------------------------------------------------------------
 val cmake = providers.gradleProperty("tkmp.cmake").orElse("cmake")
+// Always give a job count: a bare `--parallel` is `make -j` with no limit, and with several ABIs
+// building at once that runs a CI runner out of memory.
+val buildJobs = Runtime.getRuntime().availableProcessors().toString()
 val shimDir = layout.projectDirectory.dir("shim")
 val nativeInputs = files(
     fileTree(shimDir) { exclude("**/build/**") },
@@ -59,7 +62,7 @@ val jniBuild = tasks.register<Exec>("tkmpBuildJni") {
     dependsOn(jniConfigure)
     inputs.files(nativeInputs)
     outputs.file(jniBuildDir.map { it.file(jniLibName) })
-    commandLine(cmake.get(), "--build", jniBuildDir.get().asFile, "--target", "tkmp_jni", "--config", "Release", "--parallel")
+    commandLine(cmake.get(), "--build", jniBuildDir.get().asFile, "--target", "tkmp_jni", "--config", "Release", "--parallel", buildJobs)
     // Checked here: the Copy that stages a missing file is just skipped (NO-SOURCE), which
     // would ship a natives jar without a library.
     val library = jniBuildDir.map { it.file(jniLibName) }
@@ -130,7 +133,7 @@ fun registerStaticLibs(
         environment(env)
         commandLine(
             cmake.get(), "--build", dir.get().asFile,
-            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
+            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel", buildJobs,
         )
     }
 }
@@ -184,7 +187,7 @@ fun registerAppleLibs(
         )
         commandLine(
             cmake.get(), "--build", dir.get().asFile,
-            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel",
+            "--target", "tkmp_static", "--target", "tag", "--target", "tkmp_zlib", "--parallel", buildJobs,
         )
     }
 }
@@ -270,7 +273,7 @@ val androidJniStages = androidAbis.map { abi ->
             dependsOn(configure)
             inputs.files(nativeInputs)
             outputs.file(dir.map { it.file("libtkmp_jni.so") })
-            commandLine(cmake.get(), "--build", dir.get().asFile, "--target", "tkmp_jni", "--parallel")
+            commandLine(cmake.get(), "--build", dir.get().asFile, "--target", "tkmp_jni", "--parallel", buildJobs)
         }
         stage.configure { from(build.map { dir.get().file("libtkmp_jni.so") }) }
     }
@@ -307,7 +310,7 @@ val wasmBuild = wasiSdk?.let { sdk ->
         inputs.files(nativeInputs)
         outputs.file(wasmBuildDir.map { it.file("tkmp.wasm") })
         environment("WASI_SDK_PREFIX", sdk)
-        commandLine(cmake.get(), "--build", wasmBuildDir.get().asFile, "--target", "tkmp_wasm", "--parallel")
+        commandLine(cmake.get(), "--build", wasmBuildDir.get().asFile, "--target", "tkmp_wasm", "--parallel", buildJobs)
     }
 }
 val wasmData = tasks.register("tkmpGenerateWasmData") {
