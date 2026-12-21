@@ -21,12 +21,20 @@ import platform.posix.fread
 import platform.posix.fseek
 import platform.posix.ftell
 import platform.posix.fwrite
+import platform.posix.getenv
 import platform.posix.mkstemps
 import platform.posix.open
 import platform.posix.unlink
 
+// Fixture paths are relative to the project. A simulator does not start tests there, so Gradle
+// passes the project directory in TKMP_ROOT (see build.gradle.kts).
+private fun resolve(path: String): String {
+    val root = getenv("TKMP_ROOT")?.toKString()
+    return if (path.startsWith("/") || root == null) path else "$root/$path"
+}
+
 internal actual fun readFile(path: String): ByteArray {
-    val f = fopen(path, "rb") ?: error("cannot open $path")
+    val f = fopen(resolve(path), "rb") ?: error("cannot open ${resolve(path)}")
     try {
         fseek(f, 0, SEEK_END)
         val size = ftell(f).toInt()
@@ -75,6 +83,6 @@ internal actual fun makeReadOnly(path: String) {
 }
 
 internal actual val isRoot: Boolean = platform.posix.getuid() == 0u
-internal actual fun directoryPath(): String = "src"
+internal actual fun directoryPath(): String = resolve("src")
 internal actual val pathsSupported: Boolean = true
 internal actual val savesBrokenLengthFrame: Boolean = true

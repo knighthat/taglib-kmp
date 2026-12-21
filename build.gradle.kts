@@ -594,3 +594,11 @@ signing {
 }
 // Gradle cannot see that each publish task reads the signatures of every publication.
 tasks.withType<AbstractPublishToMaven>().configureEach { dependsOn(tasks.withType<Sign>()) }
+
+// Simulator tests run elsewhere than the project directory and need to be told where the fixtures
+// are. `simctl` hands a child only the variables prefixed with SIMCTL_CHILD_.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    val root = layout.projectDirectory.asFile.absolutePath
+    environment("TKMP_ROOT", root)
+    environment("SIMCTL_CHILD_TKMP_ROOT", root)
+}
